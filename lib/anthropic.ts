@@ -1,0 +1,75 @@
+import Anthropic from "@anthropic-ai/sdk";
+
+/**
+ * Central Claude client for job-pilot.
+ *
+ * The API key is read from the environment (process.env.ANTHROPIC_API_KEY),
+ * which vinext loads from git-ignored .env* files in dev and from Worker
+ * secrets in production. The key is NEVER hardcoded and NEVER shipped to the
+ * browser — every function here must run on the server only.
+ */
+
+export const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-4-8";
+
+let client: Anthropic | null = null;
+
+/** Lazily construct the client so a missing key only fails when Claude is actually used. */
+export function getAnthropic(): Anthropic {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      "ANTHROPIC_API_KEY is not set. Copy .env.example to .env.local and add your key.",
+    );
+  }
+  if (!client) {
+    client = new Anthropic({ apiKey });
+  }
+  return client;
+}
+
+/**
+ * Run a single Claude request that must return JSON matching `schema`.
+ * Uses structured outputs so the response is guaranteed-parseable JSON.
+ */
+export async function askJson<T = unknown>(opts: {
+  system?: string;
+  prompt: string;
+  schema: Record<string, unknown>;
+  maxTokens?: number;
+}): Promise<T> {
+  const anthropic = getAnthropic();
+  const res = await anthropic.messages.create({
+    model: DEFAULT_MODEL,
+    max_tokens: opts.maxTokens ?? 8000,
+    system: opts.system,
+    messages: [{ role: "user", content: opts.prompt }],
+    output_config: {
+      format: { type: "json_schema", schema: opts.schema },
+    },
+  });
+  const text = res.content.find((b) => b.type === "text");
+  if (!text || text.type !== "text") {
+    throw new Error("Claude returned no text content");
+  }
+  return JSON.parse(text.text) as T;
+}
+
+/** Run a single Claude request that returns free-form Markdown text. */
+export async function askText(opts: {
+  system?: string;
+  prompt: string;
+  maxTokens?: number;
+}): Promise<string> {
+  const anthropic = getAnthropic();
+  const res = await anthropic.messages.create({
+    model: DEFAULT_MODEL,
+    max_tokens: opts.maxTokens ?? 8000,
+    system: opts.system,
+    messages: [{ role: "user", content: opts.prompt }],
+  });
+  return res.content
+    .filter((b) => b.type === "text")
+    .map((b) => (b.type === "text" ? b.text : ""))
+    .join("")
+    .trim();
+}
