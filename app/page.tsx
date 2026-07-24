@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+const KEY_STORAGE = "job-pilot:anthropic-key";
 
 interface MatchResult {
   score: number;
@@ -70,14 +72,42 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyzeResult | null>(null);
 
+  // "Bring your own key": stored only in this browser's localStorage.
+  const [apiKey, setApiKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [savedKey, setSavedKey] = useState(false);
+
+  useEffect(() => {
+    const stored = localStorage.getItem(KEY_STORAGE);
+    if (stored) {
+      setApiKey(stored);
+      setSavedKey(true);
+    }
+  }, []);
+
+  function saveKey() {
+    const k = apiKey.trim();
+    if (k) localStorage.setItem(KEY_STORAGE, k);
+    else localStorage.removeItem(KEY_STORAGE);
+    setSavedKey(!!k);
+  }
+
+  function clearKey() {
+    localStorage.removeItem(KEY_STORAGE);
+    setApiKey("");
+    setSavedKey(false);
+  }
+
   async function analyze() {
     setLoading(true);
     setError(null);
     setResult(null);
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (apiKey.trim()) headers["x-anthropic-api-key"] = apiKey.trim();
       const res = await fetch("/api/analyze", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ resume, jd }),
       });
       const data = await res.json();
@@ -99,6 +129,63 @@ export default function Home() {
           letter, and interview prep — powered by Claude.
         </p>
       </header>
+
+      <details className="mb-6 rounded-xl border border-black/10 dark:border-white/15 p-4">
+        <summary className="cursor-pointer text-sm font-medium">
+          🔑 Anthropic API key{" "}
+          <span className="text-black/50 dark:text-white/50 font-normal">
+            {savedKey ? "— using your own key" : "— optional (falls back to the server key)"}
+          </span>
+        </summary>
+        <div className="mt-3 flex flex-col gap-2">
+          <div className="flex gap-2">
+            <input
+              type={showKey ? "text" : "password"}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="sk-ant-..."
+              autoComplete="off"
+              spellCheck={false}
+              className="flex-1 rounded-lg border border-black/15 dark:border-white/20 bg-transparent p-2 text-sm font-mono"
+            />
+            <button
+              onClick={() => setShowKey((s) => !s)}
+              className="text-xs px-2 rounded border border-black/15 dark:border-white/20 hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              {showKey ? "Hide" : "Show"}
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={saveKey}
+              className="text-xs px-3 py-1.5 rounded bg-foreground text-background disabled:opacity-40"
+              disabled={!apiKey.trim()}
+            >
+              Save in this browser
+            </button>
+            {savedKey && (
+              <button
+                onClick={clearKey}
+                className="text-xs px-3 py-1.5 rounded border border-black/15 dark:border-white/20 hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                Remove
+              </button>
+            )}
+            <a
+              href="https://console.anthropic.com/settings/keys"
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs px-3 py-1.5 underline text-black/60 dark:text-white/60"
+            >
+              Get a key ↗
+            </a>
+          </div>
+          <p className="text-xs text-black/50 dark:text-white/50">
+            Stored only in this browser (localStorage) and sent with your request for that call
+            only — never saved on the server.
+          </p>
+        </div>
+      </details>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1">

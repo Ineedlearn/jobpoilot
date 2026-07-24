@@ -42,8 +42,9 @@ export interface InterviewPrep {
   coding: { q: string; hint: string }[];
 }
 
-export async function parseResume(rawText: string): Promise<StructuredResume> {
+export async function parseResume(rawText: string, apiKey?: string): Promise<StructuredResume> {
   return askJson<StructuredResume>({
+    apiKey,
     system:
       "You extract structured data from résumés. Output only fields supported by the text; do not invent experience.",
     prompt: `Extract this résumé into structured JSON:\n\n${rawText}`,
@@ -88,8 +89,9 @@ export async function parseResume(rawText: string): Promise<StructuredResume> {
   });
 }
 
-export async function parseJob(rawText: string): Promise<ParsedJob> {
+export async function parseJob(rawText: string, apiKey?: string): Promise<ParsedJob> {
   return askJson<ParsedJob>({
+    apiKey,
     system: "You extract structured hiring requirements from a job description (JD).",
     prompt: `Extract this job description into structured JSON:\n\n${rawText}`,
     schema: {
@@ -112,8 +114,10 @@ export async function parseJob(rawText: string): Promise<ParsedJob> {
 export async function matchResumeToJob(
   resume: StructuredResume,
   job: ParsedJob,
+  apiKey?: string,
 ): Promise<MatchResult> {
   return askJson<MatchResult>({
+    apiKey,
     system:
       "You are a technical recruiter. Score how well a candidate fits a role honestly, based only on evidence in the résumé.",
     prompt: `Résumé (JSON):\n${JSON.stringify(resume)}\n\nJob (JSON):\n${JSON.stringify(
@@ -136,8 +140,10 @@ export async function matchResumeToJob(
 export async function tailorResume(
   resumeRawText: string,
   job: ParsedJob,
+  apiKey?: string,
 ): Promise<string> {
   return askText({
+    apiKey,
     system:
       "You tailor résumés to a specific job. Reorder and rephrase to surface relevant experience and the job's keywords, but NEVER fabricate experience, employers, or credentials. Output Markdown.",
     prompt: `Tailor this résumé for the job below. Keep every claim truthful to the original.\n\n=== ORIGINAL RÉSUMÉ ===\n${resumeRawText}\n\n=== JOB ===\n${JSON.stringify(
@@ -150,8 +156,10 @@ export async function tailorResume(
 export async function writeCoverLetter(
   resume: StructuredResume,
   job: ParsedJob,
+  apiKey?: string,
 ): Promise<string> {
   return askText({
+    apiKey,
     system:
       "You write concise, specific cover letters (max ~250 words). No clichés, no fabrication. Output Markdown.",
     prompt: `Write a cover letter for this candidate and job.\n\nCandidate:\n${JSON.stringify(
@@ -161,8 +169,9 @@ export async function writeCoverLetter(
   });
 }
 
-export async function generateInterviewPrep(job: ParsedJob): Promise<InterviewPrep> {
+export async function generateInterviewPrep(job: ParsedJob, apiKey?: string): Promise<InterviewPrep> {
   return askJson<InterviewPrep>({
+    apiKey,
     system:
       "You prepare candidates for interviews. Produce realistic, high-frequency questions for this specific role, with strong model answers / hints.",
     prompt: `Given this job, produce interview questions (with model answers) and coding/written-test questions (with hints):\n\n${JSON.stringify(

@@ -46,19 +46,22 @@ export async function POST(request: Request) {
     return Response.json({ error: "Please paste a fuller job description (min ~30 chars)." }, { status: 400 });
   }
 
+  // Optional "bring your own key": used for this request only, never stored or logged.
+  const userKey = request.headers.get("x-anthropic-api-key") ?? undefined;
+
   try {
     // 1. Parse résumé and JD in parallel.
     const [structuredResume, parsedJob] = await Promise.all([
-      parseResume(resumeText),
-      parseJob(jdText),
+      parseResume(resumeText, userKey),
+      parseJob(jdText, userKey),
     ]);
 
     // 2. Match, then tailor + cover letter + interview prep in parallel.
-    const match = await matchResumeToJob(structuredResume, parsedJob);
+    const match = await matchResumeToJob(structuredResume, parsedJob, userKey);
     const [tailoredResume, coverLetter, prep] = await Promise.all([
-      tailorResume(resumeText, parsedJob),
-      writeCoverLetter(structuredResume, parsedJob),
-      generateInterviewPrep(parsedJob),
+      tailorResume(resumeText, parsedJob, userKey),
+      writeCoverLetter(structuredResume, parsedJob, userKey),
+      generateInterviewPrep(parsedJob, userKey),
     ]);
 
     // 3. Best-effort persistence (never blocks the response).

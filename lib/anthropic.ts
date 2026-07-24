@@ -11,20 +11,28 @@ import Anthropic from "@anthropic-ai/sdk";
 
 export const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-4-8";
 
-let client: Anthropic | null = null;
+let envClient: Anthropic | null = null;
 
-/** Lazily construct the client so a missing key only fails when Claude is actually used. */
-export function getAnthropic(): Anthropic {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
+/**
+ * Get a Claude client. If `apiKey` is passed (a user's own "bring your own key"),
+ * a fresh client is built for that request only — the key is never cached or
+ * persisted. Otherwise the server's ANTHROPIC_API_KEY env var is used.
+ */
+export function getAnthropic(apiKey?: string): Anthropic {
+  const userKey = apiKey?.trim();
+  if (userKey) {
+    return new Anthropic({ apiKey: userKey });
+  }
+  const envKey = process.env.ANTHROPIC_API_KEY;
+  if (!envKey) {
     throw new Error(
-      "ANTHROPIC_API_KEY is not set. Copy .env.example to .env.local and add your key.",
+      "No Anthropic API key available. Add your own key in the app, or set ANTHROPIC_API_KEY in .env.local on the server.",
     );
   }
-  if (!client) {
-    client = new Anthropic({ apiKey });
+  if (!envClient) {
+    envClient = new Anthropic({ apiKey: envKey });
   }
-  return client;
+  return envClient;
 }
 
 /**
@@ -36,8 +44,9 @@ export async function askJson<T = unknown>(opts: {
   prompt: string;
   schema: Record<string, unknown>;
   maxTokens?: number;
+  apiKey?: string;
 }): Promise<T> {
-  const anthropic = getAnthropic();
+  const anthropic = getAnthropic(opts.apiKey);
   const res = await anthropic.messages.create({
     model: DEFAULT_MODEL,
     max_tokens: opts.maxTokens ?? 8000,
@@ -59,8 +68,9 @@ export async function askText(opts: {
   system?: string;
   prompt: string;
   maxTokens?: number;
+  apiKey?: string;
 }): Promise<string> {
-  const anthropic = getAnthropic();
+  const anthropic = getAnthropic(opts.apiKey);
   const res = await anthropic.messages.create({
     model: DEFAULT_MODEL,
     max_tokens: opts.maxTokens ?? 8000,
