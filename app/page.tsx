@@ -2,7 +2,14 @@
 
 import { useEffect, useState } from "react";
 
-const KEY_STORAGE = "job-pilot:anthropic-key";
+const LLM_STORAGE = "job-pilot:llm-config";
+
+type Provider = "anthropic" | "deepseek" | "openai";
+const PROVIDERS: { id: Provider; label: string; modelHint: string; needsBaseURL?: boolean }[] = [
+  { id: "anthropic", label: "Claude (Anthropic)", modelHint: "claude-opus-4-8" },
+  { id: "deepseek", label: "DeepSeek", modelHint: "deepseek-chat" },
+  { id: "openai", label: "OpenAI-compatible", modelHint: "gpt-4o-mini", needsBaseURL: true },
+];
 
 interface MatchResult {
   score: number;
@@ -30,6 +37,15 @@ interface AnalyzeResult {
   tailoredResume: string;
   coverLetter: string;
   interviewPrep: InterviewPrep;
+}
+interface JobListing {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  description: string;
+  url: string;
+  salary?: string;
 }
 
 function scoreColor(score: number): string {
@@ -72,30 +88,100 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyzeResult | null>(null);
 
-  // "Bring your own key": stored only in this browser's localStorage.
+  // "Bring your own provider/key/model": stored only in this browser's localStorage.
+  const [provider, setProvider] = useState<Provider>("anthropic");
   const [apiKey, setApiKey] = useState("");
+  const [model, setModel] = useState("");
+  const [baseURL, setBaseURL] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [savedKey, setSavedKey] = useState(false);
 
+  const providerMeta = PROVIDERS.find((p) => p.id === provider) ?? PROVIDERS[0];
+
   useEffect(() => {
-    const stored = localStorage.getItem(KEY_STORAGE);
-    if (stored) {
-      setApiKey(stored);
-      setSavedKey(true);
+    try {
+      const raw = localStorage.getItem(LLM_STORAGE);
+      if (raw) {
+        const cfg = JSON.parse(raw) as { provider?: Provider; apiKey?: string; model?: string; baseURL?: string };
+        if (cfg.provider) setProvider(cfg.provider);
+        if (cfg.apiKey) setApiKey(cfg.apiKey);
+        if (cfg.model) setModel(cfg.model);
+        if (cfg.baseURL) setBaseURL(cfg.baseURL);
+        if (cfg.apiKey) setSavedKey(true);
+      }
+    } catch {
+      /* ignore malformed storage */
     }
   }, []);
 
   function saveKey() {
-    const k = apiKey.trim();
-    if (k) localStorage.setItem(KEY_STORAGE, k);
-    else localStorage.removeItem(KEY_STORAGE);
-    setSavedKey(!!k);
+    localStorage.setItem(
+      LLM_STORAGE,
+      JSON.stringify({ provider, apiKey: apiKey.trim(), model: model.trim(), baseURL: baseURL.trim() }),
+    );
+    setSavedKey(!!apiKey.trim());
   }
 
   function clearKey() {
-    localStorage.removeItem(KEY_STORAGE);
+    localStorage.removeItem(LLM_STORAGE);
     setApiKey("");
+    setModel("");
+    setBaseURL("");
     setSavedKey(false);
+  }
+
+  // Phase 2: job search (Adzuna).
+  const [what, setWhat] = useState("");
+  const [where, setWhere] = useState("");
+  const [country, setCountry] = useState("us");
+  const [searching, setSearching] = useState(false);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
+  const [jobs, setJobs] = useState<JobListing[] | null>(null);
+
+  function authHeaders(): Record<string, string> {
+    const h: Record<string, string> = { "Content-Type": "application/json" };
+    h["x-llm-provider"] = provider;
+    if (apiKey.trim()) h["x-llm-api-key"] = apiKey.trim();
+    if (model.trim()) h["x-llm-model"] = model.trim();
+    if (baseURL.trim()) h["x-llm-base-url"] = baseURL.trim();
+    return h;
+  }
+
+  async function searchJobs() {
+    setSearching(true);
+    setSearchErr(null);
+    setJobs(null);
+    try {
+      const res = await fetch("/api/search", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ what, where, country, resume }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Search failed");
+      setWhat(data.what ?? what);
+      if (data.where) setWhere(data.where);
+      setJobs(data.jobs as JobListing[]);
+    } catch (e) {
+      setSearchErr(e instanceof Error ? e.message : "Search failed");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function useJob(job: JobListing) {
+    const text = [
+      `${job.title}${job.company ? ` — ${job.company}` : ""}`,
+      job.location ? `Location: ${job.location}` : "",
+      job.salary ? `Salary: ${job.salary}` : "",
+      job.url ? `Source: ${job.url}` : "",
+      "",
+      job.description,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    setJd(text);
+    document.getElementById("jd-input")?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   async function analyze() {
@@ -103,11 +189,9 @@ export default function Home() {
     setError(null);
     setResult(null);
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (apiKey.trim()) headers["x-anthropic-api-key"] = apiKey.trim();
       const res = await fetch("/api/analyze", {
         method: "POST",
-        headers,
+        headers: authHeaders(),
         body: JSON.stringify({ resume, jd }),
       });
       const data = await res.json();
@@ -132,18 +216,35 @@ export default function Home() {
 
       <details className="mb-6 rounded-xl border border-black/10 dark:border-white/15 p-4">
         <summary className="cursor-pointer text-sm font-medium">
-          🔑 Anthropic API key{" "}
+          🤖 Model provider{" "}
           <span className="text-black/50 dark:text-white/50 font-normal">
-            {savedKey ? "— using your own key" : "— optional (falls back to the server key)"}
+            — {providerMeta.label}
+            {savedKey ? " · using your own key" : " · optional (falls back to server key)"}
           </span>
         </summary>
         <div className="mt-3 flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            {PROVIDERS.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => setProvider(p.id)}
+                className={`text-xs px-3 py-1.5 rounded-full border ${
+                  provider === p.id
+                    ? "bg-foreground text-background border-transparent"
+                    : "border-black/15 dark:border-white/20 hover:bg-black/5 dark:hover:bg-white/10"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
           <div className="flex gap-2">
             <input
               type={showKey ? "text" : "password"}
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder="sk-ant-..."
+              placeholder={provider === "anthropic" ? "sk-ant-..." : "API key"}
               autoComplete="off"
               spellCheck={false}
               className="flex-1 rounded-lg border border-black/15 dark:border-white/20 bg-transparent p-2 text-sm font-mono"
@@ -155,6 +256,24 @@ export default function Home() {
               {showKey ? "Hide" : "Show"}
             </button>
           </div>
+
+          <div className={`grid gap-2 ${providerMeta.needsBaseURL ? "sm:grid-cols-2" : ""}`}>
+            <input
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder={`Model (default ${providerMeta.modelHint})`}
+              className="rounded-lg border border-black/15 dark:border-white/20 bg-transparent p-2 text-sm font-mono"
+            />
+            {providerMeta.needsBaseURL && (
+              <input
+                value={baseURL}
+                onChange={(e) => setBaseURL(e.target.value)}
+                placeholder="Base URL (e.g. https://api.openai.com/v1)"
+                className="rounded-lg border border-black/15 dark:border-white/20 bg-transparent p-2 text-sm font-mono"
+              />
+            )}
+          </div>
+
           <div className="flex gap-2">
             <button
               onClick={saveKey}
@@ -171,19 +290,108 @@ export default function Home() {
                 Remove
               </button>
             )}
-            <a
-              href="https://console.anthropic.com/settings/keys"
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs px-3 py-1.5 underline text-black/60 dark:text-white/60"
-            >
-              Get a key ↗
-            </a>
           </div>
           <p className="text-xs text-black/50 dark:text-white/50">
-            Stored only in this browser (localStorage) and sent with your request for that call
-            only — never saved on the server.
+            Stored only in this browser (localStorage) and sent with each request for that call only —
+            never saved on the server. DeepSeek &amp; OpenAI-compatible endpoints use the OpenAI chat
+            format under the hood.
           </p>
+        </div>
+      </details>
+
+      <details className="mb-6 rounded-xl border border-black/10 dark:border-white/15 p-4">
+        <summary className="cursor-pointer text-sm font-medium">
+          🔎 Find jobs{" "}
+          <span className="text-black/50 dark:text-white/50 font-normal">
+            — search Adzuna (optional). Leave keywords empty to derive them from your résumé.
+          </span>
+        </summary>
+        <div className="mt-3 flex flex-col gap-2">
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <input
+              value={what}
+              onChange={(e) => setWhat(e.target.value)}
+              placeholder="Keywords (e.g. frontend react)"
+              className="rounded-lg border border-black/15 dark:border-white/20 bg-transparent p-2 text-sm"
+            />
+            <input
+              value={where}
+              onChange={(e) => setWhere(e.target.value)}
+              placeholder="Location (e.g. Berlin)"
+              className="rounded-lg border border-black/15 dark:border-white/20 bg-transparent p-2 text-sm"
+            />
+            <select
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              className="rounded-lg border border-black/15 dark:border-white/20 bg-transparent p-2 text-sm"
+            >
+              {["us", "gb", "au", "ca", "de", "fr", "nl", "in", "sg"].map((c) => (
+                <option key={c} value={c}>
+                  {c.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            onClick={searchJobs}
+            disabled={searching || (!what.trim() && resume.trim().length < 30)}
+            className="self-start rounded-lg bg-foreground text-background px-4 py-2 text-sm font-medium disabled:opacity-40"
+          >
+            {searching ? "Searching…" : what.trim() ? "Search" : "Suggest from résumé & search"}
+          </button>
+          <p className="text-xs text-black/50 dark:text-white/50">
+            Adzuna covers many countries but not mainland China. Needs ADZUNA_APP_ID / ADZUNA_APP_KEY
+            on the server.
+          </p>
+
+          {searchErr && (
+            <p className="rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-600">
+              {searchErr}
+            </p>
+          )}
+
+          {jobs && jobs.length === 0 && (
+            <p className="text-sm text-black/50 dark:text-white/50">No jobs found — try different keywords.</p>
+          )}
+
+          {jobs && jobs.length > 0 && (
+            <ul className="flex flex-col gap-2 mt-1">
+              {jobs.map((job) => (
+                <li
+                  key={job.id}
+                  className="rounded-lg border border-black/10 dark:border-white/15 p-3 flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{job.title}</p>
+                    <p className="text-xs text-black/60 dark:text-white/60">
+                      {[job.company, job.location, job.salary].filter(Boolean).join(" · ")}
+                    </p>
+                    <p className="text-xs text-black/50 dark:text-white/50 mt-1 line-clamp-2">
+                      {job.description}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <button
+                      onClick={() => useJob(job)}
+                      className="text-xs px-2 py-1 rounded bg-foreground text-background whitespace-nowrap"
+                    >
+                      Use this JD →
+                    </button>
+                    {job.url && (
+                      <a
+                        href={job.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs underline text-black/50 dark:text-white/50"
+                      >
+                        Open ↗
+                      </a>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </details>
 
@@ -201,6 +409,7 @@ export default function Home() {
         <div className="flex flex-col gap-1">
           <label className="text-sm font-medium">Job description</label>
           <textarea
+            id="jd-input"
             value={jd}
             onChange={(e) => setJd(e.target.value)}
             placeholder="Paste the JD (or the text from the job posting)…"

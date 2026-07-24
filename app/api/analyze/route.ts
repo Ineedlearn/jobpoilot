@@ -14,6 +14,7 @@ import {
   writeCoverLetter,
   generateInterviewPrep,
 } from "../../../lib/agent";
+import { llmConfigFromHeaders } from "../../../lib/llm";
 
 // This route runs Claude (server-only) and must never be statically cached.
 export const dynamic = "force-dynamic";
@@ -46,22 +47,22 @@ export async function POST(request: Request) {
     return Response.json({ error: "Please paste a fuller job description (min ~30 chars)." }, { status: 400 });
   }
 
-  // Optional "bring your own key": used for this request only, never stored or logged.
-  const userKey = request.headers.get("x-anthropic-api-key") ?? undefined;
+  // Optional "bring your own provider/key/model": used for this request only.
+  const llm = llmConfigFromHeaders(request.headers);
 
   try {
     // 1. Parse résumé and JD in parallel.
     const [structuredResume, parsedJob] = await Promise.all([
-      parseResume(resumeText, userKey),
-      parseJob(jdText, userKey),
+      parseResume(resumeText, llm),
+      parseJob(jdText, llm),
     ]);
 
     // 2. Match, then tailor + cover letter + interview prep in parallel.
-    const match = await matchResumeToJob(structuredResume, parsedJob, userKey);
+    const match = await matchResumeToJob(structuredResume, parsedJob, llm);
     const [tailoredResume, coverLetter, prep] = await Promise.all([
-      tailorResume(resumeText, parsedJob, userKey),
-      writeCoverLetter(structuredResume, parsedJob, userKey),
-      generateInterviewPrep(parsedJob, userKey),
+      tailorResume(resumeText, parsedJob, llm),
+      writeCoverLetter(structuredResume, parsedJob, llm),
+      generateInterviewPrep(parsedJob, llm),
     ]);
 
     // 3. Best-effort persistence (never blocks the response).
