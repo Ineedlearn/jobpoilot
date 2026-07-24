@@ -18,6 +18,7 @@ export interface LLMConfig {
   apiKey?: string;
   model?: string;
   baseURL?: string; // OpenAI-compatible endpoints only
+  lang?: "en" | "zh"; // preferred language for user-facing generated content
 }
 
 interface Resolved {
@@ -147,14 +148,77 @@ export async function askText(opts: {
   return text.trim();
 }
 
+export type ImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+
+/** Read an image (e.g. a résumé screenshot) with a vision-capable model. */
+export async function askVision(opts: {
+  system?: string;
+  prompt: string;
+  imageBase64: string;
+  mediaType: ImageMediaType;
+  maxTokens?: number;
+  llm?: LLMConfig;
+}): Promise<string> {
+  const r = resolve(opts.llm);
+  const maxTokens = opts.maxTokens ?? 4000;
+
+  if (r.provider === "anthropic") {
+    const client = new Anthropic({ apiKey: r.apiKey });
+    const res = await client.messages.create({
+      model: r.model,
+      max_tokens: maxTokens,
+      system: opts.system,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: opts.mediaType, data: opts.imageBase64 } },
+            { type: "text", text: opts.prompt },
+          ],
+        },
+      ],
+    });
+    const block = res.content.find((b) => b.type === "text");
+    return block && block.type === "text" ? block.text.trim() : "";
+  }
+
+  // OpenAI-compatible vision (OpenAI, some others; DeepSeek chat is not vision-capable).
+  const body = {
+    model: r.model,
+    max_tokens: maxTokens,
+    messages: [
+      ...(opts.system ? [{ role: "system", content: opts.system }] : []),
+      {
+        role: "user",
+        content: [
+          { type: "text", text: opts.prompt },
+          { type: "image_url", image_url: { url: `data:${opts.mediaType};base64,${opts.imageBase64}` } },
+        ],
+      },
+    ],
+  };
+  const res = await fetch(`${r.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${r.apiKey}` },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(`${r.provider} vision request failed (${res.status}). ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  }
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  return (data.choices?.[0]?.message?.content ?? "").trim();
+}
+
 /** Build an LLMConfig from request headers (BYOK). Falls back to server env. */
 export function llmConfigFromHeaders(h: Headers): LLMConfig {
   const provider = h.get("x-llm-provider") as LLMProvider | null;
+  const lang = h.get("x-output-lang");
   return {
     provider: provider ?? undefined,
     // x-anthropic-api-key kept for backward compatibility.
     apiKey: h.get("x-llm-api-key") ?? h.get("x-anthropic-api-key") ?? undefined,
     model: h.get("x-llm-model") ?? undefined,
     baseURL: h.get("x-llm-base-url") ?? undefined,
+    lang: lang === "zh" ? "zh" : lang === "en" ? "en" : undefined,
   };
 }

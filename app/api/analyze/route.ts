@@ -30,15 +30,16 @@ function userEmailFrom(request: Request): string {
  * best-effort — if the D1 binding is missing locally, results are still returned.
  */
 export async function POST(request: Request) {
-  let body: { resume?: string; jd?: string };
+  let body: { resume?: string; jd?: string; requirement?: string };
   try {
-    body = (await request.json()) as { resume?: string; jd?: string };
+    body = (await request.json()) as { resume?: string; jd?: string; requirement?: string };
   } catch {
     return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const resumeText = body.resume?.trim() ?? "";
   const jdText = body.jd?.trim() ?? "";
+  const requirement = body.requirement?.trim() ?? "";
 
   if (resumeText.length < 30) {
     return Response.json({ error: "Please paste a fuller résumé (min ~30 chars)." }, { status: 400 });
@@ -60,8 +61,8 @@ export async function POST(request: Request) {
     // 2. Match, then tailor + cover letter + interview prep in parallel.
     const match = await matchResumeToJob(structuredResume, parsedJob, llm);
     const [tailoredResume, coverLetter, prep] = await Promise.all([
-      tailorResume(resumeText, parsedJob, llm),
-      writeCoverLetter(structuredResume, parsedJob, llm),
+      tailorResume(resumeText, parsedJob, llm, requirement),
+      writeCoverLetter(structuredResume, parsedJob, llm, requirement),
       generateInterviewPrep(parsedJob, llm),
     ]);
 

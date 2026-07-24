@@ -50,6 +50,11 @@ export interface JobSearchQuery {
   where: string; // city/region, or "" if not evident
 }
 
+/** Output-language instruction appended to prose prompts. */
+function langNote(llm?: LLMConfig): string {
+  return llm?.lang === "zh" ? " Write all output in Simplified Chinese (简体中文)." : "";
+}
+
 /** Turn a résumé into a concise job-board search query. */
 export async function suggestJobSearch(resume: string, llm?: LLMConfig): Promise<JobSearchQuery> {
   return askJson<JobSearchQuery>({
@@ -143,7 +148,8 @@ export async function matchResumeToJob(
   return askJson<MatchResult>({
     llm,
     system:
-      "You are a technical recruiter. Score how well a candidate fits a role honestly, based only on evidence in the résumé.",
+      "You are a technical recruiter. Score how well a candidate fits a role honestly, based only on evidence in the résumé." +
+      langNote(llm),
     prompt: `Résumé (JSON):\n${JSON.stringify(resume)}\n\nJob (JSON):\n${JSON.stringify(
       job,
     )}\n\nScore the fit 0-100 and list concrete strengths and gaps.`,
@@ -165,14 +171,19 @@ export async function tailorResume(
   resumeRawText: string,
   job: ParsedJob,
   llm?: LLMConfig,
+  instruction?: string,
 ): Promise<string> {
+  const req = instruction?.trim()
+    ? `\n\n=== CANDIDATE'S REQUEST (honor it as long as it stays truthful) ===\n${instruction.trim()}`
+    : "";
   return askText({
     llm,
     system:
-      "You tailor résumés to a specific job. Reorder and rephrase to surface relevant experience and the job's keywords, but NEVER fabricate experience, employers, or credentials. Output Markdown.",
+      "You tailor résumés to a specific job. Reorder and rephrase to surface relevant experience and the job's keywords, but NEVER fabricate experience, employers, or credentials. Output Markdown." +
+      langNote(llm),
     prompt: `Tailor this résumé for the job below. Keep every claim truthful to the original.\n\n=== ORIGINAL RÉSUMÉ ===\n${resumeRawText}\n\n=== JOB ===\n${JSON.stringify(
       job,
-    )}`,
+    )}${req}`,
     maxTokens: 6000,
   });
 }
@@ -181,14 +192,17 @@ export async function writeCoverLetter(
   resume: StructuredResume,
   job: ParsedJob,
   llm?: LLMConfig,
+  instruction?: string,
 ): Promise<string> {
+  const req = instruction?.trim() ? `\n\nCandidate's request: ${instruction.trim()}` : "";
   return askText({
     llm,
     system:
-      "You write concise, specific cover letters (max ~250 words). No clichés, no fabrication. Output Markdown.",
+      "You write concise, specific cover letters (max ~250 words). No clichés, no fabrication. Output Markdown." +
+      langNote(llm),
     prompt: `Write a cover letter for this candidate and job.\n\nCandidate:\n${JSON.stringify(
       resume,
-    )}\n\nJob:\n${JSON.stringify(job)}`,
+    )}\n\nJob:\n${JSON.stringify(job)}${req}`,
     maxTokens: 2000,
   });
 }
@@ -197,7 +211,8 @@ export async function generateInterviewPrep(job: ParsedJob, llm?: LLMConfig): Pr
   return askJson<InterviewPrep>({
     llm,
     system:
-      "You prepare candidates for interviews. Produce realistic, high-frequency questions for this specific role, with strong model answers / hints.",
+      "You prepare candidates for interviews. Produce realistic, high-frequency questions for this specific role, with strong model answers / hints." +
+      langNote(llm),
     prompt: `Given this job, produce interview questions (with model answers) and coding/written-test questions (with hints):\n\n${JSON.stringify(
       job,
     )}`,
