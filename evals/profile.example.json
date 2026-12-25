@@ -1,0 +1,53 @@
+{
+  "name": "示例候选人",
+  "education": [
+    {
+      "school": "示例大学",
+      "degree": "Master",
+      "major": "Artificial Intelligence",
+      "period": "2025-2026"
+    }
+  ],
+  "gradTime": "2026.12",
+  "skills": [
+    "Python",
+    "TypeScript",
+    "FastAPI",
+    "LLM applications",
+    "RAG"
+  ],
+  "projectEvidence": [
+    {
+      "name": "示例 Agent 项目",
+      "stack": [
+        "TypeScript"
+      ],
+      "role": "Developer",
+      "evidence": "Tool-calling loop with tests",
+      "gaps": "No production users"
+    }
+  ],
+  "internships": [],
+  "interests": [
+    "Agent engineering"
+  ],
+  "targetLocations": [
+    "上海",
+    "Melbourne"
+  ],
+  "hardConstraints": [
+    "2027 届校招"
+  ],
+  "strengths": [
+    "LLM application development"
+  ],
+  "weaknesses": [
+    "Limited production experience"
+  ],
+  "avoidDirections": [
+    "Research roles requiring top-tier papers"
+  ],
+  "recommendDirections": [
+    "AI application engineer"
+  ]
+}
