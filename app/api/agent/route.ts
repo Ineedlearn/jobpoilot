@@ -3,9 +3,9 @@ import { llmDecider } from "../../../lib/decide";
 import { demoDeps, demoProfile } from "../../../lib/demo";
 import { fetchPage } from "../../../lib/fetchPage";
 import { llmConfigFromHeaders } from "../../../lib/llm";
-import { resultNote } from "../../../lib/note";
 import { scoreAndRecommendJobs, type MasterProfile } from "../../../lib/pipeline";
-import { searchConfigFromHeaders, searchWeb } from "../../../lib/search";
+import { agentSearch } from "../../../lib/agentSearch";
+import { searchConfigFromHeaders } from "../../../lib/search";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 
   const live: AgentDeps = {
     decide: llmDecider(llm),
-    search: (query) => searchWeb(query, searchCfg, 8),
+    search: (query) => agentSearch(query, searchCfg),
     fetchPage: (url) => fetchPage(url, abort.signal),
     score: (p, hits) => scoreAndRecommendJobs(p, hits, llm),
     usage: () => ({ ...total }),
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
           signal: abort.signal,
           onStep: (step) => send({ type: "step", step }),
         });
-        send({ type: "result", result: { ...run, note: resultNote(run, llm.lang), tokens: total, demo: !!body.demo } });
+        send({ type: "result", result: { ...run, tokens: total, demo: !!body.demo } });
       } catch (error) {
         send({ type: "error", error: error instanceof Error ? error.message : "Agent run failed" });
       } finally {

@@ -116,6 +116,7 @@ export async function buildProfile(
   input: ProfileInput,
   llm?: LLMConfig,
   githubEvidence?: string,
+  profileOnly = false,
 ): Promise<{ profile: MasterProfile; masterResume: string }> {
   const parts: string[] = [];
   if (input.resumeText) parts.push(`=== EXISTING RÉSUMÉ ===\n${input.resumeText}`);
@@ -141,6 +142,8 @@ export async function buildProfile(
     maxTokens: 4000,
     schema: PROFILE_SCHEMA,
   });
+
+  if (profileOnly) return { profile, masterResume: "" };
 
   const masterResume = await askText({
     llm,
