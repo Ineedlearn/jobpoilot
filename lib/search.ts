@@ -39,6 +39,14 @@ function resolve(cfg?: SearchConfig): { provider: SearchProvider; apiKey: string
   return { provider, apiKey };
 }
 
+export function hasSearchKey(cfg?: SearchConfig): boolean {
+  try {
+    return !!resolve(cfg).apiKey;
+  } catch {
+    return false;
+  }
+}
+
 export async function searchWeb(query: string, cfg?: SearchConfig, maxResults = 8): Promise<SearchHit[]> {
   const { provider, apiKey } = resolve(cfg);
 

@@ -3,7 +3,8 @@ import { askJson, type LLMConfig } from "./llm";
 
 const SYSTEM = `You are a job-search agent. Each turn, choose exactly ONE action:
 - search_jobs: input = a short web query (role + location + level). Prefer official career pages.
-- fetch_page: input = a URL copied from the collected results. Use it when a promising snippet hides the requirements, deadline or location.
+  Results come from official career sites and, when configured, the open web. Short queries of 1-3 words work best on career sites.
+- fetch_page: input = a URL copied from the collected results. Use it when a promising result has no text (hasText: false) and hides the requirements, deadline or location.
 - score_jobs: input = "". Scores everything collected against the candidate.
 - finish: input = "". Use when there are enough strong matches or more searching is unlikely to help.
 
@@ -36,7 +37,7 @@ export function decisionPrompt({ profile, steps, hits, stepsLeft }: AgentState):
     avoidDirections: profile.avoidDirections,
   };
   const history = steps.map((s) => `${s.n}. ${s.action}(${JSON.stringify(s.input)}) -> ${s.ok ? "" : "ERROR: "}${s.observation}`);
-  const collected = hits.map((h) => ({ title: h.title, url: h.url, snippet: h.snippet.slice(0, 240), pageRead: !!h.page }));
+  const collected = hits.map((h) => ({ title: h.title, url: h.url, snippet: h.snippet.slice(0, 240), hasText: !!h.page }));
   return [
     `Candidate:\n${JSON.stringify(candidate)}`,
     `Steps so far:\n${history.join("\n") || "(none)"}`,
