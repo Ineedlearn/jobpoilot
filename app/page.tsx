@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { extractText, ACCEPTED_FILES } from "../lib/parseFile";
+import { readEvents } from "../lib/ndjson";
+import type { AgentStep, TokenUsage } from "../lib/agentLoop";
+import { demoProfile } from "../lib/demo";
+import { AgentTrace } from "./AgentTrace";
 
 const CFG_STORAGE = "job-pilot:config";
 
@@ -58,7 +62,10 @@ interface JobsResult {
   recommendation: { safe: string[]; reach: string[]; why: string };
   queries: string[];
   note: string;
+  tokens?: TokenUsage;
 }
+type SearchMode = "agent" | "fixed";
+type AgentEvent = { type: "step"; step: AgentStep } | { type: "result"; result: JobsResult } | { type: "error"; error: string };
 interface TailorResult {
   tailoredResume: string;
   changeList: string[];
@@ -151,6 +158,9 @@ export default function Home() {
   // step 2: jobs
   const [jobsResult, setJobsResult] = useState<JobsResult | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [mode, setMode] = useState<SearchMode>("agent");
+  const [trace, setTrace] = useState<AgentStep[]>([]);
+  const [demo, setDemo] = useState(false);
 
   // step 3/4 caches keyed by job id
   const [requirement, setRequirement] = useState("");
@@ -170,6 +180,8 @@ export default function Home() {
       const raw = localStorage.getItem(CFG_STORAGE);
       if (raw) {
         const c = JSON.parse(raw);
+        // Saved settings exist only in the browser, so they load after hydration.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         if (c.provider) setProvider(c.provider);
         if (c.apiKey) { setApiKey(c.apiKey); setSavedCfg(true); }
         if (c.model) setModel(c.model);
@@ -236,6 +248,8 @@ export default function Home() {
     try {
       const input = tab === "resume" ? { resumeText, github: fields.github } : fields;
       const data = await post<{ profile: MasterProfile; masterResume: string; githubNote?: string }>("/api/profile", input);
+      resetJobs();
+      setDemo(false);
       setProfile(data.profile);
       setMasterResume(data.masterResume);
       setGithubNote(data.githubNote);
@@ -246,12 +260,57 @@ export default function Home() {
     }
   }
 
-  async function searchJobs() {
+  /** Results of an earlier search must not stay attached to the new job ids. */
+  function resetJobs() {
+    setJobsResult(null);
+    setSelected([]);
+    setTailorMap({});
+    setInterviewMap({});
+    setTrace([]);
+    setApproved(false);
+    setApproveChecked(false);
+  }
+
+  async function runAgent(body: unknown) {
+    const res = await fetch("/api/agent", { method: "POST", headers: headers(), body: JSON.stringify(body) });
+    if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? "请求失败");
+    let finished = false;
+    await readEvents<AgentEvent>(res.body, (event) => {
+      if (event.type === "step") setTrace((steps) => [...steps, event.step]);
+      if (event.type === "error") throw new Error(event.error);
+      if (event.type === "result") {
+        finished = true;
+        setJobsResult(event.result);
+      }
+    });
+    if (!finished) throw new Error("连接中断，请重新搜索");
+  }
+
+  async function runDemo() {
+    resetJobs();
+    setDemo(true);
+    setProfile(demoProfile);
+    setMasterResume("（示例档案，没有简历）");
+    setStep(1);
     setBusy(true);
     setError(null);
     try {
-      const data = await post<JobsResult>("/api/jobs", { profile });
-      setJobsResult(data);
+      await runAgent({ demo: true });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "演示运行失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function searchJobs() {
+    if (demo) return runDemo();
+    resetJobs();
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === "agent") await runAgent({ profile });
+      else setJobsResult(await post<JobsResult>("/api/jobs", { profile }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "搜岗失败");
     } finally {
@@ -301,7 +360,7 @@ export default function Home() {
 
   const box = "rounded-lg border border-black/15 dark:border-white/20 bg-transparent p-2.5 text-sm";
   const primary = "rounded-lg bg-foreground text-background px-5 py-2 text-sm font-medium disabled:opacity-40";
-  const ghost = "rounded-lg border border-black/15 dark:border-white/20 px-4 py-2 text-sm hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40";
+  const ghost = "shrink-0 whitespace-nowrap rounded-lg border border-black/15 dark:border-white/20 px-4 py-2 text-sm hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40";
 
   return (
     <main className="max-w-3xl mx-auto px-5 py-8 font-sans">
@@ -362,7 +421,7 @@ export default function Home() {
       </details>
 
       {/* stepper */}
-      <div className="flex items-center gap-1 mb-6 text-xs">
+      <div className="flex flex-wrap items-center gap-1 mb-6 text-xs whitespace-nowrap">
         {STEPS.map((s, i) => (
           <div key={s} className="flex items-center gap-1">
             <span className={`px-2.5 py-1 rounded-full ${i === step ? "bg-foreground text-background" : i < step ? "text-green-600" : "text-black/40 dark:text-white/40"}`}>{i + 1}. {s}</span>
@@ -415,12 +474,13 @@ export default function Home() {
 
           <div className="flex gap-2 items-center">
             <button onClick={buildProfile} disabled={busy || (tab === "resume" ? resumeText.trim().length < 30 : !fields.github && !fields.school && !fields.skills)} className={primary}>{busy ? "构建中…" : "构建母版档案"}</button>
+            <button onClick={runDemo} disabled={busy} className={ghost}>看演示（无需 Key）</button>
             <span className="text-xs text-black/50 dark:text-white/50">使用 {providerMeta.label}</span>
           </div>
 
           {githubNote && <p className="text-xs text-amber-600">⚠️ {githubNote}</p>}
 
-          {profile && (
+          {profile && !demo && (
             <div className="flex flex-col gap-3 mt-2">
               <div className="rounded-xl border border-black/10 dark:border-white/15 p-4 flex flex-col gap-3">
                 <h3 className="font-semibold text-sm">母版档案</h3>
@@ -463,7 +523,18 @@ export default function Home() {
             </div>
             <button onClick={() => setStep(0)} className={ghost}>← 返回</button>
           </div>
-          <button onClick={searchJobs} disabled={busy} className={`${primary} self-start`}>{busy ? "搜索中…" : jobsResult ? "重新搜索" : "开始联网搜岗"}</button>
+          {demo ? (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">演示模式：岗位和公司都是虚构的，决策是预设脚本，没有调用模型。循环控制和链接校验是真实代码。</p>
+          ) : (
+            <fieldset className="flex flex-col gap-1 text-sm" disabled={busy}>
+              <legend className="text-xs text-black/50 dark:text-white/50 mb-1">搜索方式</legend>
+              <label className="flex items-center gap-2"><input type="radio" name="mode" checked={mode === "agent"} onChange={() => setMode("agent")} />Agent：边搜边调整，会打开岗位原文，最多 8 步</label>
+              <label className="flex items-center gap-2"><input type="radio" name="mode" checked={mode === "fixed"} onChange={() => setMode("fixed")} />固定流程：一次搜完再打分，通常更快、更省</label>
+            </fieldset>
+          )}
+          <button onClick={searchJobs} disabled={busy} className={`${primary} self-start`}>{busy ? "搜索中…" : demo ? "重新播放演示" : jobsResult ? "重新搜索" : "开始联网搜岗"}</button>
+
+          {(trace.length > 0 || (busy && (demo || mode === "agent"))) && <AgentTrace steps={trace} running={busy} tokens={jobsResult?.tokens} />}
 
           {jobsResult && (
             <>
@@ -504,7 +575,8 @@ export default function Home() {
                   );
                 })}
               </div>
-              {selected.length > 0 && <button onClick={goTailor} className={`${primary} self-start`}>下一步：定制简历（已选 {selected.length}）→</button>}
+              {demo && <p className="text-sm text-black/60 dark:text-white/60">演示到此为止。返回第 1 步填写你的资料和 Key，就能继续定制简历和准备面试。</p>}
+              {!demo && selected.length > 0 && <button onClick={goTailor} className={`${primary} self-start`}>下一步：定制简历（已选 {selected.length}）→</button>}
             </>
           )}
         </section>
