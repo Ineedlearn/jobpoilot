@@ -19,6 +19,8 @@ export interface SearchHit {
   title: string;
   url: string;
   snippet: string;
+  /** Page text, when the agent opened this result. */
+  page?: string;
 }
 
 function resolve(cfg?: SearchConfig): { provider: SearchProvider; apiKey: string } {

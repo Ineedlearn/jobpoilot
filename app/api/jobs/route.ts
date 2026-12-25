@@ -1,10 +1,12 @@
 import { jobSearchQueries, scoreAndRecommendJobs, type MasterProfile } from "../../../lib/pipeline";
 import { llmConfigFromHeaders } from "../../../lib/llm";
-import { searchWeb, searchConfigFromHeaders, type SearchHit } from "../../../lib/search";
+import { searchWeb, searchConfigFromHeaders } from "../../../lib/search";
+import { runFixedPipeline } from "../../../lib/fixedPipeline";
+import { resultNote } from "../../../lib/note";
 
 export const dynamic = "force-dynamic";
 
-/** POST /api/jobs { profile, queries? } -> { jobs, recommendation, queries, note }. */
+/** POST /api/jobs { profile, queries? } -> { jobs, recommendation, queries, note }. Fixed pipeline. */
 export async function POST(request: Request) {
   const llm = llmConfigFromHeaders(request.headers);
   const searchCfg = searchConfigFromHeaders(request.headers);
@@ -20,72 +22,16 @@ export async function POST(request: Request) {
   }
 
   try {
-    const queries = body.queries?.length ? body.queries : await jobSearchQueries(body.profile, llm);
-
-    // Search the web for each query, then dedupe hits by URL.
-    const seen = new Set<string>();
-    const hits: SearchHit[] = [];
-    for (const q of queries) {
-      const results = await searchWeb(q, searchCfg, 8);
-      for (const r of results) {
-        if (r.url && !seen.has(r.url)) {
-          seen.add(r.url);
-          hits.push(r);
-        }
-      }
-    }
-
-    if (hits.length === 0) {
-      return Response.json({ jobs: [], recommendation: { safe: [], reach: [], why: "" }, queries, note: "No web results." });
-    }
-
-    const scored = await scoreAndRecommendJobs(body.profile, hits, llm);
-
-    // Enforce real, accessible links: every job must carry a URL that actually
-    // appeared in the search results. Strip invented URLs; drop link-less jobs.
-    const normalize = (u: string): string => {
-      try {
-        const url = new URL(u.trim());
-        return (url.host + url.pathname).replace(/\/+$/, "").toLowerCase();
-      } catch {
-        return "";
-      }
-    };
-    const realMap = new Map<string, string>();
-    for (const h of hits) {
-      const n = normalize(h.url);
-      if (n) realMap.set(n, h.url);
-    }
-    let droppedHard = 0;
-    const verified = scored.jobs
-      .map((j) => {
-        const off = realMap.get(normalize(j.officialUrl)) ?? "";
-        const plat = realMap.get(normalize(j.platformUrl)) ?? "";
-        return { ...j, officialUrl: off, platformUrl: plat };
-      })
-      .filter((j) => j.officialUrl || j.platformUrl)
-      // Hard filter: drop clear location / degree mismatches.
-      .filter((j) => {
-        const bad = j.locationMatch === "no" || j.degreeMatch === "no";
-        if (bad) droppedHard++;
-        return !bad;
-      });
-    const keptIds = new Set(verified.map((j) => j.id));
-    const recommendation = {
-      safe: scored.recommendation.safe.filter((id) => keptIds.has(id)),
-      reach: scored.recommendation.reach.filter((id) => keptIds.has(id)),
-      why: scored.recommendation.why,
-    };
-
-    return Response.json({
-      jobs: verified,
-      recommendation,
-      queries,
-      note:
-        `Open-web search (official career pages / school pages / aggregators). Every listed job links to a real search-result URL${
-          droppedHard ? `; filtered ${droppedHard} location/degree mismatch(es)` : ""
-        }; platform-internal listings (Boss/猎聘/智联) can't be reliably verified — check each link before applying.`,
-    });
+    const run = await runFixedPipeline(
+      body.profile,
+      {
+        makeQueries: (profile) => jobSearchQueries(profile, llm),
+        search: (query) => searchWeb(query, searchCfg, 8),
+        score: (profile, hits) => scoreAndRecommendJobs(profile, hits, llm),
+      },
+      body.queries,
+    );
+    return Response.json({ ...run, note: resultNote(run, llm.lang) });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Job search failed" }, { status: 500 });
   }
