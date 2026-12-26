@@ -4,13 +4,13 @@ import { parseGithubUser, fetchGithubEvidence, evidenceToText } from "../../../l
 
 export const dynamic = "force-dynamic";
 
-/** POST /api/profile (ProfileInput) -> { profile, masterResume }. */
+/** POST /api/profile (ProfileInput, profileOnly?) -> { profile, masterResume }. */
 export async function POST(request: Request) {
   const llm = llmConfigFromHeaders(request.headers);
 
-  let body: ProfileInput;
+  let body: ProfileInput & { profileOnly?: boolean };
   try {
-    body = (await request.json()) as ProfileInput;
+    body = (await request.json()) as typeof body;
   } catch {
     return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const result = await buildProfile(body, llm, githubEvidence);
+    const result = await buildProfile(body, llm, githubEvidence, body.profileOnly);
     return Response.json({ ...result, githubNote });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Failed to build profile" }, { status: 500 });

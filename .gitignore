@@ -45,3 +45,8 @@ next-env.d.ts
 /.wrangler/
 /outputs/
 /work/
+
+# evals: your profile, copied job ads and raw runs stay local
+/evals/profile.json
+/evals/cases.jsonl
+/evals/results/

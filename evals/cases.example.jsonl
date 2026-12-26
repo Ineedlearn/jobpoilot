@@ -1,0 +1,3 @@
+{"id":"example-1","title":"Agent 开发工程师（校招）","company":"虚构公司甲","location":"上海","text":"这是格式示例，不是真实岗位。面向 2027 届硕士，要求 Python，了解工具调用和评测。","label":"good"}
+{"id":"example-2","title":"Senior ML Engineer","company":"Fictional Company B","location":"Melbourne","text":"Format example, not a real job. Requires 6+ years of production machine learning experience.","label":"bad"}
+{"id":"example-3","title":"数据分析师","company":"虚构公司丙","location":"成都","text":"这是格式示例，不是真实岗位。应届可投，主要使用 SQL 和报表工具。","label":"maybe"}

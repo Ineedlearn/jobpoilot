@@ -1,26 +1,76 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  color-scheme: light dark;
+  --paper: #ffffff;
+  --wash: #f4f6f5;
+  --ink: #171a19;
+  --muted: #5a625f;
+  --line: #dde2e0;
+  --accent: #0b5f54;
+  --on-accent: #ffffff;
+  --good: #0f6b3c;
+  --warn: #8a5200;
+  --bad: #b3261e;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --paper: #131615;
+    --wash: #1c201f;
+    --ink: #e9edeb;
+    --muted: #9ea8a4;
+    --line: #303634;
+    --accent: #6fd0bf;
+    --on-accent: #0b1f1b;
+    --good: #74d19c;
+    --warn: #e9b35f;
+    --bad: #ff9a90;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@theme inline {
+  --color-paper: var(--paper);
+  --color-wash: var(--wash);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, Consolas, monospace;
+}
+
+@layer base {
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.6;
+  }
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-line px-3.5 text-sm hover:bg-wash disabled:opacity-45;
+  }
+  .btn-main {
+    @apply border-transparent bg-accent font-medium text-on-accent hover:bg-accent hover:opacity-90;
+  }
+  /* 16px on phones stops iOS zooming into the field. */
+  .field {
+    @apply min-h-10 w-full rounded-md border border-line bg-paper px-3 py-2 text-base placeholder:text-muted sm:text-sm;
+  }
 }

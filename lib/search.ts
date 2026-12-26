@@ -19,6 +19,8 @@ export interface SearchHit {
   title: string;
   url: string;
   snippet: string;
+  /** Page text, when the agent opened this result. */
+  page?: string;
 }
 
 function resolve(cfg?: SearchConfig): { provider: SearchProvider; apiKey: string } {
@@ -35,6 +37,14 @@ function resolve(cfg?: SearchConfig): { provider: SearchProvider; apiKey: string
     );
   }
   return { provider, apiKey };
+}
+
+export function hasSearchKey(cfg?: SearchConfig): boolean {
+  try {
+    return !!resolve(cfg).apiKey;
+  } catch {
+    return false;
+  }
 }
 
 export async function searchWeb(query: string, cfg?: SearchConfig, maxResults = 8): Promise<SearchHit[]> {

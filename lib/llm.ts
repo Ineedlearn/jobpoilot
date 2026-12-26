@@ -19,6 +19,7 @@ export interface LLMConfig {
   model?: string;
   baseURL?: string; // OpenAI-compatible endpoints only
   lang?: "en" | "zh"; // preferred language for user-facing generated content
+  onUsage?: (usage: { input: number; output: number }) => void; // called after each text request
 }
 
 interface Resolved {
@@ -26,9 +27,20 @@ interface Resolved {
   apiKey: string;
   model: string;
   baseURL: string; // used by the OpenAI-compatible path
+  onUsage?: LLMConfig["onUsage"];
 }
 
-function resolve(cfg?: LLMConfig): Resolved {
+/** Exported for tests. */
+export function resolve(cfg?: LLMConfig): Resolved {
+  return { ...resolveProvider(cfg), onUsage: cfg?.onUsage };
+}
+
+function resolveProvider(cfg?: LLMConfig): Resolved {
+  // A caller-supplied endpoint must come with the caller's own key. Otherwise
+  // anyone could have the server send its own key to a host they control.
+  if (cfg?.baseURL?.trim() && !cfg.apiKey?.trim() && cfg.provider !== "anthropic") {
+    throw new Error("A custom Base URL needs your own API key.");
+  }
   const provider = (cfg?.provider || (process.env.LLM_PROVIDER as LLMProvider) || "anthropic") as LLMProvider;
   const strip = (u: string) => u.replace(/\/+$/, "");
 
@@ -74,6 +86,7 @@ async function chat(
       messages: [{ role: "user", content: opts.prompt }],
       ...(opts.schema ? { output_config: { format: { type: "json_schema", schema: opts.schema } } } : {}),
     });
+    r.onUsage?.({ input: res.usage.input_tokens, output: res.usage.output_tokens });
     const block = res.content.find((b) => b.type === "text");
     return block && block.type === "text" ? block.text : "";
   }
@@ -102,7 +115,11 @@ async function chat(
     const text = await res.text().catch(() => "");
     throw new Error(`${r.provider} request failed (${res.status}). ${text.slice(0, 200)}`);
   }
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string } }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  r.onUsage?.({ input: data.usage?.prompt_tokens ?? 0, output: data.usage?.completion_tokens ?? 0 });
   return data.choices?.[0]?.message?.content ?? "";
 }
 
